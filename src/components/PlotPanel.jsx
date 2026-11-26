@@ -1,7 +1,33 @@
-import { useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Plot from "react-plotly.js";
 
 export default function PlotPanel({
+  allCandidates,
+  filteredCandidates,
+  currentCandidate,
+  onSelectCandidate
+}) {
+  const [snapshot, setSnapshot] = useState(() => ({ allCandidates, filteredCandidates, currentCandidate }));
+  const onSelectRef = useRef(onSelectCandidate);
+
+  useLayoutEffect(() => {
+    onSelectRef.current = onSelectCandidate;
+  }, [onSelectCandidate]);
+
+  const selectCandidate = useCallback(candidate => onSelectRef.current(candidate), []);
+
+  useEffect(() => {
+    // Plotly redraws both charts on the main thread. Coalesce rapid changes.
+    const timeout = setTimeout(() => {
+      setSnapshot({ allCandidates, filteredCandidates, currentCandidate });
+    }, 150);
+    return () => clearTimeout(timeout);
+  }, [allCandidates, filteredCandidates, currentCandidate]);
+
+  return <CandidatePlots {...snapshot} onSelectCandidate={selectCandidate} />;
+}
+
+const CandidatePlots = memo(function CandidatePlots({
   allCandidates,
   filteredCandidates,
   currentCandidate,
@@ -188,4 +214,4 @@ export default function PlotPanel({
       {renderPlot(plot2, setPlot2)}
     </div>
   );
-}
+});

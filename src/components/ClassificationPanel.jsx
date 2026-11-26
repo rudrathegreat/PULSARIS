@@ -1,25 +1,7 @@
 export default function ClassificationPanel({
   candidate,
-  setCandidates,
-  index,
   onClassify,
 }) {
-  const setClass = label => {
-    if (!candidate) return;
-    setCandidates(prev => {
-      const updated = [...prev];
-      updated[index] = {
-        ...updated[index],
-        candidate: {
-          ...updated[index].candidate,
-          classification: label,
-        },
-      };
-      return updated;
-    });
-    if (onClassify) onClassify(label);
-  };
-
   const isActive = label => candidate?.classification === label;
   const disabled = !candidate;
 
@@ -30,7 +12,7 @@ export default function ClassificationPanel({
       <div className="classification-panel">
         <button
           className={`btn-known ${isActive("Known Pulsar") ? "active" : ""}`}
-          onClick={() => setClass("Known Pulsar")}
+          onClick={() => onClassify("Known Pulsar")}
           disabled={disabled}
           style={disabled ? { opacity: 0.5, cursor: "not-allowed" } : {}}
         >
@@ -40,7 +22,7 @@ export default function ClassificationPanel({
 
         <button
           className={`btn-tier1 ${isActive("Tier 1") ? "active" : ""}`}
-          onClick={() => setClass("Tier 1")}
+          onClick={() => onClassify("Tier 1")}
           disabled={disabled}
           style={disabled ? { opacity: 0.5, cursor: "not-allowed" } : {}}
         >
@@ -50,7 +32,7 @@ export default function ClassificationPanel({
 
         <button
           className={`btn-tier2 ${isActive("Tier 2") ? "active" : ""}`}
-          onClick={() => setClass("Tier 2")}
+          onClick={() => onClassify("Tier 2")}
           disabled={disabled}
           style={disabled ? { opacity: 0.5, cursor: "not-allowed" } : {}}
         >
@@ -60,7 +42,7 @@ export default function ClassificationPanel({
 
         <button
           className={`btn-noise ${isActive("Noise") ? "active" : ""}`}
-          onClick={() => setClass("Noise")}
+          onClick={() => onClassify("Noise")}
           disabled={disabled}
           style={disabled ? { opacity: 0.5, cursor: "not-allowed" } : {}}
         >
@@ -70,7 +52,7 @@ export default function ClassificationPanel({
 
         <button
           className={`btn-rfi ${isActive("RFI") ? "active" : ""}`}
-          onClick={() => setClass("RFI")}
+          onClick={() => onClassify("RFI")}
           disabled={disabled}
           style={disabled ? { opacity: 0.5, cursor: "not-allowed" } : {}}
         >

@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 import Papa from "papaparse";
 import TopBar from "./TopBar";
 import CandidateViewer from "./CandidateViewer";
@@ -24,44 +25,25 @@ export default function ReviewScreen({
   const [sortKey, setSortKey] = useState("");
   const [sortOrder, setSortOrder] = useState("asc");
 
-  // Filter and Sort items
-  const filteredItems = reviewItems
-    .filter(item => {
-      // Classification filter
-      let matchesFilter = true;
-      if (filter === "Unclassified") matchesFilter = !item.candidate.classification || item.candidate.classification === "Unclassified";
-      else if (filter !== "All") matchesFilter = item.candidate.classification === filter;
+  const filteredItems = useMemo(() => {
+    const query = searchTerm.toLowerCase();
+    if (filter === "All" && !query && !sortKey) return reviewItems;
 
-      // Search filter (by png_file)
-      const matchesSearch = item.candidate.png_file.toLowerCase().includes(searchTerm.toLowerCase());
-
-      return matchesFilter && matchesSearch;
-    })
-    .sort((a, b) => {
-      if (!sortKey) return 0;
-
-      let valA = a.candidate[sortKey];
-      let valB = b.candidate[sortKey];
-
-      // Try numeric comparison if possible
-      const numA = parseFloat(valA);
-      const numB = parseFloat(valB);
-      if (!isNaN(numA) && !isNaN(numB)) {
-        valA = numA;
-        valB = numB;
-      }
-
-      if (valA < valB) return sortOrder === "asc" ? -1 : 1;
-      if (valA > valB) return sortOrder === "asc" ? 1 : -1;
-      return 0;
-    });
+    const items = reviewItems.filter(({ candidate }) =>
+      (filter === "All" || (candidate.classification || "Unclassified") === filter) &&
+      (!query || candidate.png_file.toLowerCase().includes(query))
+    );
+    return sortKey ? items.sort(compareCandidates(sortKey, sortOrder)) : items;
+  }, [reviewItems, filter, searchTerm, sortKey, sortOrder]);
 
   const total = filteredItems.length;
-  // Ensure index is within bounds of filtered list
-  const safeIndex = Math.min(index, Math.max(0, total - 1));
+  const safeIndex = Math.max(0, Math.min(index, total - 1));
+  const item = filteredItems[safeIndex];
+  const allCandidates = useMemo(() => reviewItems.map(it => it.candidate), [reviewItems]);
+  const filteredCandidates = useMemo(() => filteredItems.map(it => it.candidate), [filteredItems]);
 
-  const goNext = () => setIndex(i => Math.min(i + 1, total - 1));
-  const goPrev = () => setIndex(i => Math.max(i - 1, 0));
+  const goNext = () => setIndex(Math.min(safeIndex + 1, Math.max(0, total - 1)));
+  const goPrev = () => setIndex(Math.max(safeIndex - 1, 0));
 
   const handleSetFilter = (newFilter) => {
     setFilter(newFilter);
@@ -82,29 +64,28 @@ export default function ReviewScreen({
   };
 
   const setClass = label => {
-    const itemToUpdate = filteredItems[safeIndex];
-    if (!itemToUpdate) return;
+    if (!item) return;
+    const changesLabel = item.candidate.classification !== label;
+    const leavesFilter = filter !== "All" && filter !== label;
+    const nextIndex = leavesFilter
+      ? Math.max(0, Math.min(safeIndex, total - 2))
+      : Math.min(safeIndex + 1, total - 1);
 
-    setReviewItems(prev => {
-      const updated = [...prev];
-      // Find index in original array
-      const origIndex = updated.findIndex(it => it.candidate === itemToUpdate.candidate);
-      if (origIndex !== -1) {
-        updated[origIndex] = {
-          ...updated[origIndex],
-          candidate: {
-            ...updated[origIndex].candidate,
-            classification: label,
-          },
-        };
+    // Commit the label and selection together before accepting another input.
+    flushSync(() => {
+      if (changesLabel) {
+        const originalIndex = reviewItems.indexOf(item);
+        setReviewItems(prev => {
+          const updated = prev.slice();
+          updated[originalIndex] = {
+            ...item,
+            candidate: { ...item.candidate, classification: label },
+          };
+          return updated;
+        });
       }
-      return updated;
+      setIndex(nextIndex);
     });
-
-    // Auto-advance
-    if (safeIndex < total - 1) {
-      setTimeout(goNext, 150);
-    }
   };
 
   const handleSave = () => {
@@ -130,62 +111,54 @@ export default function ReviewScreen({
     document.body.removeChild(link);
   };
 
-  useEffect(() => {
-    const handler = e => {
-      // Ignore if user is typing in an input/select
-      if (
-        e.target.tagName === "INPUT" ||
-        e.target.tagName === "SELECT" ||
-        e.target.tagName === "TEXTAREA"
-      ) {
-        return;
-      }
+  const handleKeyDown = useEffectEvent(e => {
+    if (["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
 
-      if (showZoom && e.key === "Escape") {
+    if (showZoom) {
+      if (e.key === "Escape") {
         setShowZoom(false);
         e.preventDefault();
-        return;
       }
-      if (showZoom) return;
+      return;
+    }
 
-      if (e.key === "ArrowRight") {
-        goNext();
-        e.preventDefault();
-      }
-      if (e.key === "ArrowLeft") {
-        goPrev();
-        e.preventDefault();
-      }
+    const key = e.key.toLowerCase();
+    if (key === "arrowright") goNext();
+    else if (key === "arrowleft") goPrev();
+    else if (key === "p") setClass("Known Pulsar");
+    else if (key === "1") setClass("Tier 1");
+    else if (key === "2") setClass("Tier 2");
+    else if (key === "n") setClass("Noise");
+    else if (key === "r") setClass("RFI");
+    else if (key === "z") setShowZoom(prev => !prev);
+    else return;
 
-      const key = e.key.toLowerCase();
-      let handled = true;
-      if (key === "p") setClass("Known Pulsar");
-      else if (key === "1") setClass("Tier 1");
-      else if (key === "2") setClass("Tier 2");
-      else if (key === "n") setClass("Noise");
-      else if (key === "r") setClass("RFI");
-      else if (key === "z") setShowZoom(prev => !prev);
-      else handled = false;
+    e.preventDefault();
+    if (key !== "arrowright" && key !== "arrowleft") e.stopPropagation();
+  });
 
-      if (handled) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-    };
+  useEffect(() => {
+    const handler = event => handleKeyDown(event);
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [safeIndex, total, setIndex, setReviewItems, showZoom, filteredItems]);
+  }, []);
 
   const handleSelectCandidate = (cand) => {
-    const filteredIdx = filteredItems.findIndex(it => it.candidate === cand);
+    // A plot point can still refer to the previous version of a classified row.
+    const matchesRow = ({ candidate }) => candidate === cand ||
+      (cand._originalRow && candidate._originalRow === cand._originalRow);
+    const filteredIdx = filteredItems.findIndex(matchesRow);
     if (filteredIdx !== -1) {
       setIndex(filteredIdx);
     } else {
-      setFilter("All");
-      setSearchTerm("");
-      const origIdx = reviewItems.findIndex(it => it.candidate === cand);
-      if (origIdx !== -1) {
-        setIndex(origIdx);
+      const selected = reviewItems.find(matchesRow);
+      if (selected) {
+        const allItems = sortKey
+          ? reviewItems.slice().sort(compareCandidates(sortKey, sortOrder))
+          : reviewItems;
+        setFilter("All");
+        setSearchTerm("");
+        setIndex(allItems.indexOf(selected));
       }
     }
   };
@@ -204,8 +177,6 @@ export default function ReviewScreen({
     return <div className="review-grid"><p>No data loaded</p></div>;
   }
 
-  const item = total > 0 ? filteredItems[safeIndex] : null;
-
   return (
     <div className="review-grid">
       <TopBar
@@ -217,8 +188,7 @@ export default function ReviewScreen({
         searchTerm={searchTerm}
         setSearchTerm={setSearchTerm}
         onReset={handleReset}
-        hasClassificationColumn={reviewItems.some(it => it.candidate._hadClassificationColumn)}
-        allCandidates={reviewItems.map(it => it.candidate)}
+        allCandidates={allCandidates}
         onSelectCandidate={handleSelectCandidate}
         isDarkMode={isDarkMode}
         setIsDarkMode={setIsDarkMode}
@@ -229,6 +199,8 @@ export default function ReviewScreen({
             <>
               <CandidateViewer
                 image={item.image}
+                nextImage={filteredItems[safeIndex + 1]?.image}
+                followingImage={filteredItems[safeIndex + 2]?.image}
                 onZoom={() => setShowZoom(true)}
               />
               <CandidateSummary candidate={item.candidate} />
@@ -241,15 +213,8 @@ export default function ReviewScreen({
         </div>
         <div className="right-column">
           <ClassificationPanel
-            candidate={item ? item.candidate : null}
-            setCandidates={setReviewItems}
-            index={item ? reviewItems.findIndex(it => it === item) : -1}
-            onClassify={() => {
-              if (safeIndex < total - 1) {
-                setTimeout(goNext, 150);
-              }
-            }}
-            unified
+            candidate={item?.candidate}
+            onClassify={setClass}
           />
 
           <div className="side-controls">
@@ -301,8 +266,8 @@ export default function ReviewScreen({
           />
 
           <PlotPanel
-            allCandidates={reviewItems.map(it => it.candidate)}
-            filteredCandidates={filteredItems.map(it => it.candidate)}
+            allCandidates={allCandidates}
+            filteredCandidates={filteredCandidates}
             currentCandidate={item ? item.candidate : null}
             onSelectCandidate={handleSelectCandidate}
           />
@@ -317,4 +282,21 @@ export default function ReviewScreen({
       )}
     </div>
   );
+}
+
+function compareCandidates(sortKey, sortOrder) {
+  return (a, b) => {
+    let valA = a.candidate[sortKey];
+    let valB = b.candidate[sortKey];
+    const numA = parseFloat(valA);
+    const numB = parseFloat(valB);
+    if (!isNaN(numA) && !isNaN(numB)) {
+      valA = numA;
+      valB = numB;
+    }
+
+    if (valA < valB) return sortOrder === "asc" ? -1 : 1;
+    if (valA > valB) return sortOrder === "asc" ? 1 : -1;
+    return 0;
+  };
 }

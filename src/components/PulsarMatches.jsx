@@ -1,6 +1,9 @@
+import { memo } from "react";
 import { getAngularSeparation, parseCoord } from "../utils/coords";
 
-export default function PulsarMatches({ candidate, pulsars }) {
+const ratios = [1, 0.5, 2, 0.33333, 3, 0.25, 4, 0.2, 5, 0.1, 10];
+
+export default memo(function PulsarMatches({ candidate, pulsars }) {
   if (!candidate || !pulsars) return null;
 
   const f = candidate.f0_new > 0 ? candidate.f0_new : candidate.f0_old;
@@ -20,9 +23,16 @@ export default function PulsarMatches({ candidate, pulsars }) {
   const candDec = hasCoords ? parseCoord(decStr, false) : null;
 
   const rows = pulsars
-    .map(p => {
+    .flatMap(p => {
+      const ratioDM = dm / p.dm;
+      if (!(ratioDM >= 0.85 && ratioDM <= 1.15)) return [];
+
+      const dist = hasCoords && p.ra !== null && p.dec !== null
+        ? getAngularSeparation(candRA, candDec, p.ra, p.dec)
+        : null;
+      if (dist !== null && !(dist <= 10.0)) return [];
+
       const actualRatio = period / p.period;
-      const ratios = [1, 0.5, 2, 0.33333, 3, 0.25, 4, 0.2, 5, 0.1, 10];
       let bestDiff = Infinity;
       let closest = actualRatio;
       ratios.forEach(r => {
@@ -33,19 +43,8 @@ export default function PulsarMatches({ candidate, pulsars }) {
         }
       });
 
-      const ratioDM = dm / p.dm;
-      let dist = null;
-      if (hasCoords && p.ra !== null && p.dec !== null) {
-        dist = getAngularSeparation(candRA, candDec, p.ra, p.dec);
-      }
-
       const score = Math.abs(ratioDM - 1) + bestDiff + (dist !== null ? dist / 10.0 : 0);
-      return { ...p, ratioCP: actualRatio, ratioPC: 1 / actualRatio, ratioDM, score, dist, closest };
-    })
-    .filter(p => {
-      const dmMatch = p.ratioDM >= 0.85 && p.ratioDM <= 1.15;
-      const distMatch = p.dist === null || p.dist <= 10.0;
-      return dmMatch && distMatch;
+      return [{ ...p, ratioCP: actualRatio, ratioPC: 1 / actualRatio, ratioDM, score, closest }];
     })
     .sort((a, b) => a.score - b.score)
     .slice(0, 5);
@@ -84,4 +83,4 @@ export default function PulsarMatches({ candidate, pulsars }) {
       </table>
     </div>
   );
-}
+});

@@ -20,9 +20,9 @@ export default function TopBar({
   const settingsRef = useRef(null);
 
   const goFirst = () => setIndex(0);
-  const goPrev = () => setIndex(i => Math.max(i - 1, 0));
-  const goNext = () => setIndex(i => Math.min(i + 1, total - 1));
-  const goLast = () => setIndex(total - 1);
+  const goPrev = () => setIndex(Math.max(index - 1, 0));
+  const goNext = () => setIndex(Math.min(index + 1, Math.max(0, total - 1)));
+  const goLast = () => setIndex(Math.max(0, total - 1));
 
   const matches = searchTerm.length > 0
     ? allCandidates.filter(c => (c.png_name || c.png_file).toLowerCase().includes(searchTerm.toLowerCase())).slice(0, 10)
